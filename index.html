@@ -47,7 +47,7 @@
     #start { background: #fff; color: #222; flex: 1.6; }
     .sec { background: rgba(255, 255, 255, 0.25); color: #fff; flex: 1; }
     
-    #st { font-size: 13px; opacity: 0.85; margin-top: 14px; }
+    #st { font-size: 13px; opacity: 0.9; margin-top: 14px; word-break: break-word; }
     
     .stat-title { font-size: 19px; font-weight: 800; margin-bottom: 14px; text-align: left; }
     .sum {
@@ -94,11 +94,9 @@
       <div id="list"></div>
     </div>
   </div>
-
 <script>
-  // === ВСТАВЬТЕ ДАННЫЕ ИЗ SUPABASE (Project Settings -> API) ===
-  const SUPABASE_URL = 'https://viqdjiqivjgshukmwkbx.supabase.co';
-  const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiIInZpcWRqaXFpdmpnc2h1a213a2J4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxODc5NTQsImV4cCI6MjExMTc2Mzk1NH0.NxxPZ-5bZqMNIwS4Yi0qgGG8qA0r89KKNnDiaj-vqsQ';
+  const SUPABASE_URL = 'https://supabase.co';
+  const SUPABASE_KEY = 'ВСТАВЬТЕ_СЮДА_ВАШ_КЛЮЧ_ОДНОЙ_СТРОКОЙ';
 
   let mins = 25, left = 1500, work = true, tid = null, end = 0, logs = [];
   const el = id => document.getElementById(id);
@@ -132,20 +130,25 @@
 
   async function init() {
     drawProjs(['Работа', 'Учеба', 'Личное']);
-    if (SUPABASE_URL.includes('ВСТАВЬТЕ')) {
-      el('st').textContent = '⚠️ Укажите ключи Supabase в коде';
+    if (SUPABASE_KEY.includes('ВСТАВЬТЕ')) {
+      el('st').textContent = '⚠️ Вставьте ключ SUPABASE_KEY в код';
       return;
     }
     try {
       const res = await fetch(`${SUPABASE_URL}/rest/v1/sessions?select=*`, {
-        headers: { 'apikey': SUPABASE_KEY, 'Authorization': `Bearer ${SUPABASE_KEY}` }
+        headers: { 'apikey': SUPABASE_KEY }
       });
+      if (!res.ok) {
+        const errText = await res.text();
+        el('st').textContent = `⚠️ Ошибка базы (${res.status}): ${errText}`;
+        return;
+      }
       logs = await res.json();
       drawProjs([...new Set(['Работа', 'Учеба', 'Личное', ...logs.map(x => x.project).filter(Boolean)])]);
       drawStats();
       el('st').textContent = '✓ Синхронизировано с облаком';
     } catch (e) {
-      el('st').textContent = '⚠️ Ошибка подключения к базе';
+      el('st').textContent = '⚠️ Ошибка сети: ' + e.message;
     }
   }
 
@@ -157,16 +160,19 @@
     drawStats();
     el('st').textContent = 'Сохранение...';
 
-    await fetch(`${SUPABASE_URL}/rest/v1/sessions`, {
-      method: 'POST',
-      headers: {
-        'apikey': SUPABASE_KEY,
-        'Authorization': `Bearer ${SUPABASE_KEY}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(row)
-    });
-    el('st').textContent = '✓ Сохранено в облако';
+    try {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/sessions`, {
+        method: 'POST',
+        headers: {
+          'apikey': SUPABASE_KEY,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(row)
+      });
+      el('st').textContent = res.ok ? '✓ Сохранено в облако' : `⚠️ Ошибка записи (${res.status})`;
+    } catch (e) {
+      el('st').textContent = '⚠️ Ошибка отправки: ' + e.message;
+    }
   }
 
   function addProj() {
