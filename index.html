@@ -97,7 +97,6 @@
 </head>
 <body>
   <div class="wrap">
-    <!-- Таймер -->
     <div class="card">
       <div class="modes">
         <button class="mode active" onclick="setMode(25,'#d95550',true,this)">Фокус (25)</button>
@@ -117,7 +116,6 @@
       <div id="st">Загрузка из облака...</div>
     </div>
 
-    <!-- Месячная таблица помодоро -->
     <div class="card">
       <div class="month-nav">
         <button class="nav-btn" onclick="shiftMonth(-1)">◀</button>
@@ -131,7 +129,6 @@
       <div class="cal-grid" id="calGrid"></div>
     </div>
 
-    <!-- Сквозная статистика по проектам -->
     <div class="card" style="text-align:left">
       <div class="stat-title">📊 По проектам (за всё время)</div>
       <div class="sum">
@@ -142,12 +139,17 @@
     </div>
   </div>
 <script>
-  const SUPABASE_URL = 'https://viqdjiqivjgshukmwkbx.supabase.co';
+  const SUPABASE_URL = 'https://supabase.co';
   const SUPABASE_KEY = 'sb_publishable_1t5JNEtZ7JuohIaGxdHLqQ_68nsylPT';
 
   let mins = 25, left = 1500, work = true, tid = null, end = 0, logs = [];
-  let viewDate = new Date(); // Текущий отображаемый месяц в таблице
+  let viewDate = new Date();
   const el = id => document.getElementById(id);
+
+  const getQueue = () => JSON.parse(localStorage.getItem('pomo_queue') || '[]');
+  const setQueue = q => localStorage.setItem('pomo_queue', JSON.stringify(q));
+  const getCache = () => JSON.parse(localStorage.getItem('pomo_cache') || '[]');
+  const setCache = c => localStorage.setItem('pomo_cache', JSON.stringify(c));
 
   function fmt(m) {
     const h = Math.floor(m / 60), min = m % 60;
@@ -171,7 +173,6 @@
     const monthNames = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
     el('monthLabel').textContent = `${monthNames[month]} ${year}`;
 
-    // Группируем логи по дням выбранного месяца
     const daysData = {};
     let monthPomo = 0, monthMins = 0;
 
@@ -190,30 +191,25 @@
     el('mPomo').textContent = `${monthPomo} 🍅`;
     el('mTime').textContent = fmt(monthMins);
 
-    // Отрисовка сетки Пн-Вс
     const headers = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
     let html = headers.map(h => `<div class="cal-head">${h}</div>`).join('');
 
-    const firstDay = new Date(year, month, 1).getDay(); // 0 - Вс, 1 - Пн...
+    const firstDay = new Date(year, month, 1).getDay();
     const offset = firstDay === 0 ? 6 : firstDay - 1;
     const daysInMonth = new Date(year, month + 1, 0).getDate();
     const now = new Date();
 
-    for (let i = 0; i < offset; i++) {
-      html += `<div class="cal-day empty"></div>`;
-    }
+    for (let i = 0; i < offset; i++) html += `<div class="cal-day empty"></div>`;
 
     for (let d = 1; d <= daysInMonth; d++) {
       const info = daysData[d];
       const isToday = (now.getFullYear() === year && now.getMonth() === month && now.getDate() === d);
       const cls = ['cal-day', info ? 'active-day' : '', isToday ? 'today' : ''].join(' ');
-      
       html += `<div class="${cls}">
         <span class="day-num">${d}</span>
         ${info ? `<span class="day-pomo">${info.p}🍅</span><span class="day-mins">${info.m}м</span>` : `<span class="day-pomo" style="opacity:0.25">—</span>`}
       </div>`;
     }
-
     el('calGrid').innerHTML = html;
   }
 
@@ -232,49 +228,78 @@
     el('totP').textContent = tp + ' 🍅';
     el('list').innerHTML = Object.entries(map).sort((a,b) => b[1].m - a[1].m)
       .map(([k,v]) => `<div class="item"><span><b>${k}</b> <span style="opacity:0.8">(${v.p} 🍅)</span></span><b>${fmt(v.m)}</b></div>`).join('');
-
     drawCalendar();
   }
 
-  async function init() {
-    drawProjs(['Работа', 'Учеба', 'Личное']);
-    drawStats();
+  async function syncQueue() {
+    const queue = getQueue();
+    if (queue.length === 0) return true;
     try {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/sessions`, {
+        method: 'POST',
+        headers: { 'apikey': SUPABASE_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify(queue)
+      });
+      if (res.ok) {
+        setQueue([]);
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  async function init() {
+    logs = [...getCache(), ...getQueue()];
+    drawProjs([...new Set(['Работа', 'Учеба', 'Личное', ...logs.map(x => x.project).filter(Boolean)])]);
+    drawStats();
+
+    try {
+      const synced = await syncQueue();
       const res = await fetch(`${SUPABASE_URL}/rest/v1/sessions?select=*`, {
         headers: { 'apikey': SUPABASE_KEY }
       });
-      if (!res.ok) {
-        const errText = await res.text();
-        el('st').textContent = `⚠️ Ошибка базы (${res.status}): ${errText}`;
-        return;
-      }
-      logs = await res.json();
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const cloudLogs = await res.json();
+      setCache(cloudLogs);
+      logs = [...cloudLogs, ...getQueue()];
       drawProjs([...new Set(['Работа', 'Учеба', 'Личное', ...logs.map(x => x.project).filter(Boolean)])]);
       drawStats();
-      el('st').textContent = '✓ Синхронизировано с облаком';
+      el('st').textContent = synced ? '✓ Синхронизировано с облаком' : `📦 Офлайн-очередь: ${getQueue().length}`;
     } catch (e) {
-      el('st').textContent = '⚠️ Ошибка сети: ' + e.message;
+      const qLen = getQueue().length;
+      el('st').textContent = qLen > 0
+        ? `📦 Нет сети. В очереди на отправку: ${qLen}`
+        : '📴 Офлайн-режим (данные сохранятся локально)';
     }
   }
 
   async function save(minutesSpent, full) {
     if (!work || minutesSpent < 1) return;
-    const p = el('proj').value;
-    const row = { project: p, minutes: minutesSpent, pomodoros: full ? 1 : 0 };
-    logs.push({ ...row, created_at: new Date().toISOString() });
+    const row = {
+      project: el('proj').value,
+      minutes: minutesSpent,
+      pomodoros: full ? 1 : 0,
+      created_at: new Date().toISOString()
+    };
+
+    const queue = getQueue();
+    queue.push(row);
+    setQueue(queue);
+
+    logs = [...getCache(), ...queue];
     drawStats();
     el('st').textContent = 'Сохранение...';
 
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/sessions`, {
-      method: 'POST',
-      headers: {
-        'apikey': SUPABASE_KEY,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(row)
-    });
-    el('st').textContent = res.ok ? '✓ Сохранено в облако' : `⚠️ Ошибка записи (${res.status})`;
+    const ok = await syncQueue();
+    if (ok) {
+      el('st').textContent = '✓ Сохранено в облако';
+      init();
+    } else {
+      el('st').textContent = `📦 Нет сети. Сохранено в память (${getQueue().length} в очереди)`;
+    }
   }
+
+  window.addEventListener('online', init);
 
   function addProj() {
     const n = prompt('Название нового проекта:');
@@ -310,7 +335,7 @@
       upd();
       if (left === 0) {
         clearInterval(tid); tid = null; el('start').textContent = 'Старт';
-        playBeep(); save(mins, true); alert('Время вышло! +1 🍅 записан в таблицу.'); reset();
+        playBeep(); save(mins, true); alert('Время вышло! +1 🍅 записан.'); reset();
       }
     }, 300);
   }
