@@ -24,14 +24,14 @@
     }
     .mode.active { background: rgba(0, 0, 0, 0.25); opacity: 1; }
     
-    .row { display: flex; gap: 10px; margin-bottom: 14px; }
+    .row { display: flex; gap: 8px; margin-bottom: 14px; }
     select {
       flex: 1; padding: 13px; border-radius: 12px; border: none;
       font-size: 17px; font-weight: 600; background: #fff; color: #222; outline: none;
     }
     .add {
       background: rgba(0, 0, 0, 0.25); color: #fff; border: none;
-      border-radius: 12px; width: 50px; font-size: 24px; font-weight: bold; cursor: pointer;
+      border-radius: 12px; width: 48px; font-size: 20px; font-weight: bold; cursor: pointer;
     }
     
     #timer {
@@ -106,6 +106,7 @@
       <div class="row">
         <select id="proj"></select>
         <button class="add" onclick="addProj()" title="Новый проект">+</button>
+        <button class="add" onclick="playBeep()" title="Проверить звук">🔔</button>
       </div>
       <div id="timer">25:00</div>
       <div class="btns">
@@ -139,17 +140,49 @@
     </div>
   </div>
 <script>
-  const SUPABASE_URL = 'https://viqdjiqivjgshukmwkbx.supabase.co';
+  const SUPABASE_URL = 'https://supabase.co';
   const SUPABASE_KEY = 'sb_publishable_1t5JNEtZ7JuohIaGxdHLqQ_68nsylPT';
 
   let mins = 25, left = 1500, work = true, tid = null, end = 0, logs = [];
   let viewDate = new Date();
+  let audioCtx = null;
   const el = id => document.getElementById(id);
 
   const getQueue = () => JSON.parse(localStorage.getItem('pomo_queue') || '[]');
   const setQueue = q => localStorage.setItem('pomo_queue', JSON.stringify(q));
   const getCache = () => JSON.parse(localStorage.getItem('pomo_cache') || '[]');
   const setCache = c => localStorage.setItem('pomo_cache', JSON.stringify(c));
+
+  function unlockAudio() {
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+  }
+
+  function playBeep() {
+    try {
+      unlockAudio();
+      const notes = [523.25, 659.25, 783.99, 1046.50]; // Приятный мажорный аккорд (До-Ми-Соль-До)
+      notes.forEach((freq, idx) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime + idx * 0.18);
+
+        gain.gain.setValueAtTime(0.3, audioCtx.currentTime + idx * 0.18);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + idx * 0.18 + 0.6);
+
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        osc.start(audioCtx.currentTime + idx * 0.18);
+        osc.stop(audioCtx.currentTime + idx * 0.18 + 0.65);
+      });
+    } catch (e) {}
+  }
 
   function fmt(m) {
     const h = Math.floor(m / 60), min = m % 60;
@@ -316,17 +349,8 @@
     document.title = `${str} — ${el('proj').value}`;
   }
 
-  function playBeep() {
-    try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      const osc = ctx.createOscillator();
-      osc.frequency.setValueAtTime(587.33, ctx.currentTime);
-      osc.connect(ctx.destination);
-      osc.start(); osc.stop(ctx.currentTime + 0.6);
-    } catch (e) {}
-  }
-
   function toggle() {
+    unlockAudio();
     if (tid) { clearInterval(tid); tid = null; el('start').textContent = 'Старт'; return; }
     el('start').textContent = 'Пауза';
     end = Date.now() + left * 1000;
@@ -341,6 +365,7 @@
   }
 
   function finish() {
+    unlockAudio();
     const spentMins = Math.floor((mins * 60 - left) / 60);
     if (work && spentMins >= 1) {
       playBeep(); save(spentMins, false); alert(`Записано ${spentMins} мин в «${el('proj').value}»!`); reset();
